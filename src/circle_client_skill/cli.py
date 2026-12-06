@@ -1961,10 +1961,13 @@ def cmd_api_usage(args: argparse.Namespace) -> None:
 
     from .api_usage import fetch_usage, save_snapshot
 
+    path = Path(args.db) if args.db else None
+    if path and (not path.parent.is_dir() or path.is_symlink() or (path.exists() and not path.is_file())):
+        raise ValueError("API usage SQLite destination must be a regular file in an existing private directory")
     result = fetch_usage(load_settings(Path(args.env_file)), timeout=args.timeout)
-    if args.db:
+    if path:
         try:
-            save_snapshot(Path(args.db), result)
+            save_snapshot(path, result)
         except sqlite3.Error:
             raise CircleClientError("Could not save Circle API usage to SQLite") from None
     _print_json(result)

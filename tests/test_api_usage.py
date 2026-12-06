@@ -36,6 +36,8 @@ def test_usage_contract_and_sqlite_transaction(source, tmp_path):
     assert result["admin_requests"] == 7
     assert result["headless_mau"] == 2
     assert result["cycle_start"] < result["sampled_at"] < result["cycle_end"]
+    assert (result["collection_started_at"] <= result["sampled_at"] <= result["endpoints_sampled_at"]
+            <= result["collection_finished_at"] < result["cycle_end"])
     calls = session.get.call_args_list
     assert len(calls) == 4
     assert all(not c.kwargs["allow_redirects"] for c in calls)

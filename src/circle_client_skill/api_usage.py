@@ -80,8 +80,11 @@ def fetch_usage(settings: CircleSettings, *, timeout: float = 10) -> dict:
         if not isinstance(admin_plan, dict) or (headless_plan is not None and not isinstance(headless_plan, dict)):
             raise ValueError("Unexpected Circle API plan response")
         usage = get(f"{_ANALYTICS}/usage_counts", params)
+        sampled_at = datetime.now(UTC)
         rows = get(f"{_ANALYTICS}/endpoint_metrics", {**params, "api_type": "admin"})
+        endpoints_sampled_at = datetime.now(UTC)
         mau = get(f"{_ANALYTICS}/mau_count", params) if headless_plan is not None else None
+        finished_at = datetime.now(UTC)
 
     if not isinstance(usage, dict) or not isinstance(rows, list) or (headless_plan is not None and not isinstance(mau, dict)):
         raise ValueError("Unexpected Circle API usage response")
@@ -100,11 +103,13 @@ def fetch_usage(settings: CircleSettings, *, timeout: float = 10) -> dict:
             raise ValueError("Invalid or duplicate Circle API usage endpoint")
         seen.add((method, endpoint))
         endpoints.append({"method": method, "endpoint": endpoint, "requests": _integer(row.get("request_count"))})
-    sampled_at = datetime.now(UTC)
-    if sampled_at >= end:
+    if not start <= now <= sampled_at <= endpoints_sampled_at <= finished_at < end:
         raise ValueError("Circle billing period ended during collection")
     return {
         "community_origin": base, "sampled_at": sampled_at.isoformat(timespec="microseconds"),
+        "collection_started_at": now.isoformat(timespec="microseconds"),
+        "endpoints_sampled_at": endpoints_sampled_at.isoformat(timespec="microseconds"),
+        "collection_finished_at": finished_at.isoformat(timespec="microseconds"),
         "cycle_start": start.isoformat(), "cycle_end": end.isoformat(),
         "admin_requests": admin_requests, "admin_limit": _integer(admin_plan.get("limit")),
         "headless_mau": None if mau is None else _integer(mau.get("mau_count")),
@@ -125,6 +130,8 @@ def save_snapshot(path: Path, snapshot: dict) -> None:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS api_usage_snapshots (
                 id INTEGER PRIMARY KEY, community_origin TEXT NOT NULL, sampled_at TEXT NOT NULL,
+                collection_started_at TEXT NOT NULL, endpoints_sampled_at TEXT NOT NULL,
+                collection_finished_at TEXT NOT NULL,
                 cycle_start TEXT NOT NULL, cycle_end TEXT NOT NULL, admin_requests INTEGER NOT NULL,
                 admin_limit INTEGER NOT NULL, headless_mau INTEGER, headless_limit INTEGER,
                 UNIQUE(community_origin, sampled_at)
@@ -137,9 +144,11 @@ def save_snapshot(path: Path, snapshot: dict) -> None:
         """)
         with db:
             row = db.execute("""INSERT INTO api_usage_snapshots
-                (community_origin, sampled_at, cycle_start, cycle_end, admin_requests, admin_limit,
+                (community_origin, sampled_at, collection_started_at, endpoints_sampled_at,
+                 collection_finished_at, cycle_start, cycle_end, admin_requests, admin_limit,
                  headless_mau, headless_limit) VALUES
-                (:community_origin, :sampled_at, :cycle_start, :cycle_end, :admin_requests, :admin_limit,
+                (:community_origin, :sampled_at, :collection_started_at, :endpoints_sampled_at,
+                 :collection_finished_at, :cycle_start, :cycle_end, :admin_requests, :admin_limit,
                  :headless_mau, :headless_limit)""", snapshot)
             db.executemany("INSERT INTO api_usage_endpoints VALUES (?, ?, ?, ?)", (
                 (row.lastrowid, e["method"], e["endpoint"], e["requests"]) for e in snapshot["endpoints"]
