@@ -40,6 +40,8 @@ description: >-
 
 ## 看通知 / 通知可视化（首要工作流）
 
+For **Circle Developers API usage**, use `circle-client api-usage --json` with a saved administrator web session. This reads current billing-cycle totals and per-method/per-endpoint counts, including Headless MAU when available. Add `--db data/api_usage.sqlite3` to append a successful sample to a private local SQLite database. Without `--db`, no snapshot is written. The internal endpoints do not expose token or source IP attribution. Compare successive snapshots within the same community and billing cycle; use elapsed sample time, and do not treat a failed or missed sample as zero traffic.
+
 当用户说"看通知 / 我的通知 / notifications / 可视化通知 / 通知 dashboard / 通知面板 / 最近有什么通知 / check my notifications / show notifications / visualize my notifications"等任一表达时，默认走 `dashboard`，这是本 skill 的首要工作流，不要另写可视化脚本：
 
 ```bash

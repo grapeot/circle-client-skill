@@ -1944,11 +1944,30 @@ def build_parser() -> argparse.ArgumentParser:
             action_parser.add_argument("--env-file", default=argparse.SUPPRESS)
             action_parser.set_defaults(handler=cmd_catalog)
 
+    usage = subparsers.add_parser("api-usage", help="Read Developer API usage counters as JSON")
+    usage.add_argument("--db", help="Append a successful snapshot to this private SQLite file")
+    usage.add_argument("--timeout", type=float, default=10, help="HTTP timeout per request in seconds")
+    usage.set_defaults(handler=cmd_api_usage)
+
     # Accept global flags after a subcommand too, matching the documented examples.
     for subparser in subparsers.choices.values():
         subparser.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         subparser.add_argument("--env-file", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     return parser
+
+
+def cmd_api_usage(args: argparse.Namespace) -> None:
+    import sqlite3
+
+    from .api_usage import fetch_usage, save_snapshot
+
+    result = fetch_usage(load_settings(Path(args.env_file)), timeout=args.timeout)
+    if args.db:
+        try:
+            save_snapshot(Path(args.db), result)
+        except sqlite3.Error:
+            raise CircleClientError("Could not save Circle API usage to SQLite") from None
+    _print_json(result)
 
 
 def main() -> None:

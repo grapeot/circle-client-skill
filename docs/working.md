@@ -2,6 +2,11 @@
 
 ## Changelog
 
+### 2026-12-06 Developer API usage snapshots
+
+- Added `api-usage` to read current-cycle counters through the same cookie-authenticated GETs as the Developers page, without opening a browser or using a metered Admin API token. Optional SQLite output stores aggregate and method/endpoint counts atomically after successful validation. Browser session expiry, missing cycle, and malformed data fail without inserting a sample.
+- Billing periods come from the returned UTC cycle boundaries rather than the calendar month or the first item in the billing response. Keep cumulative values and actual sample timestamps; compare only within one community and cycle and keep missed samples as gaps.
+
 ### 2026-11-23 Branded App editing reference
 
 - Added a focused workflow covering Home versus bottom navigation, access groups, and real-device audience checks. Recorded an observed Admin Preview visibility mismatch and the rollback check. No CLI behavior changed.
