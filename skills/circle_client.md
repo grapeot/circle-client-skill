@@ -38,6 +38,10 @@ description: >-
 - 用户要枚举现有 Paywall、嵌套 Price、Coupon 及精确适用范围：走「只读商品与优惠券配置」。
 - 用户要给 Branded App 加功能入口、Custom HTML、Home 标签或底栏入口，或测试嵌入页登录：先读 [`references/branded_apps.md`](references/branded_apps.md)，以实时 Builder 和真机验证为准。
 
+## Developer API usage
+
+Use `circle-client api-usage --json` with a saved administrator web session. This reads current billing-cycle totals and per-method/per-endpoint counts, including Headless MAU when available. Create a private directory (for example `mkdir -p -m 700 data` in a fresh checkout), then add `--db data/api_usage.sqlite3` to append successful samples. Without `--db`, no snapshot is written. Aggregate and endpoint counters are read separately, with their respective observation times recorded. Compare successive snapshots within one community and billing cycle; use elapsed sample time, and do not treat a failed or missed sample as zero traffic. The internal endpoints do not expose token or source IP attribution.
+
 ## 看通知 / 通知可视化（首要工作流）
 
 当用户说"看通知 / 我的通知 / notifications / 可视化通知 / 通知 dashboard / 通知面板 / 最近有什么通知 / check my notifications / show notifications / visualize my notifications"等任一表达时，默认走 `dashboard`，这是本 skill 的首要工作流，不要另写可视化脚本：
