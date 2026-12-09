@@ -1,3 +1,4 @@
+import fcntl
 import json
 import sqlite3
 from contextlib import closing
@@ -40,8 +41,10 @@ def test_exact_thresholds_and_comparable_endpoints(tmp_path):
     assert day["triggered"] and day["requests"] == 10000
 
 
-@pytest.mark.parametrize("age,cycle,total", [(120, "current", 0), (60, "old", 0), (60, "current", 10001)])
-def test_invalid_hour_does_not_block_day(tmp_path, age, cycle, total):
+@pytest.mark.parametrize("age,cycle,total,day_valid", [
+    (120, "current", 0, True), (60, "old", 0, True), (60, "current", 10001, False),
+])
+def test_gap_or_reset(tmp_path, age, cycle, total, day_valid):
     path = tmp_path / "usage.sqlite3"
     now = datetime.now(UTC)
     add(path, now - timedelta(days=1), 0)
@@ -50,7 +53,7 @@ def test_invalid_hour_does_not_block_day(tmp_path, age, cycle, total):
     with closing(sqlite3.connect(path)) as db:
         result = evaluate(db, ORIGIN, now)
         assert result["windows"]["1"] is None
-        assert result["windows"]["24"]["triggered"]
+        assert (result["windows"]["24"] is not None) == day_valid
         assert evaluate(db, ORIGIN, now + timedelta(minutes=16))["status"] == "no_fresh_sample"
 
 
@@ -75,7 +78,39 @@ def test_read_only_failure_retry_and_cooldown(tmp_path, monkeypatch):
         check_alert(path, ORIGIN, notify, 5000, 10000)
     result = check_alert(path, ORIGIN, notify, 5000, 10000)
     assert payloads[0] == payloads[1]
-    assert result["delivery"] == "sent"
-    assert result["delivered_event_id"] == json.loads(payloads[0])["event_id"]
+    assert result["delivery"] == "retried"
+    assert result["delivered_alert"] == json.loads(payloads[0])
     assert check_alert(path, ORIGIN, notify, 5000, 10000)["delivery"] == "cooldown"
     assert len(payloads) == 2
+
+
+def test_frequent_sampling_and_nearer_other_cycle(tmp_path):
+    path = tmp_path / "usage.sqlite3"
+    now = datetime.now(UTC)
+    add(path, now - timedelta(days=1, minutes=5), 100)
+    for n in range(1, 72):
+        add(path, now - timedelta(minutes=20 * n), 6000 - n)
+    add(path, now - timedelta(days=1), 0, cycle="other")
+    add(path, now, 11100)
+    result = check_alert(path, ORIGIN, None, 5000, 10000)
+    assert result["windows"]["1"]["triggered"]
+    assert result["windows"]["24"]["requests"] == 11000
+
+
+def test_concurrent_delivery_returns_busy(tmp_path):
+    path = tmp_path / "usage.sqlite3"
+    now = datetime.now(UTC)
+    add(path, now - timedelta(hours=1), 0)
+    add(path, now, 5100)
+    with (tmp_path / "usage.sqlite3.alerts.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert check_alert(path, ORIGIN, tmp_path / "notify", 5000, 10000)["delivery"] == "busy"
+
+
+def test_snapshot_symlink_rejected(tmp_path):
+    path = tmp_path / "usage.sqlite3"
+    add(path, datetime.now(UTC), 0)
+    link = tmp_path / "link.sqlite3"
+    link.symlink_to(path)
+    with pytest.raises(ValueError, match="requires an existing regular snapshot database"):
+        check_alert(link, ORIGIN, None, 5000, 10000)
