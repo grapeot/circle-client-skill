@@ -42,6 +42,10 @@ description: >-
 
 Use `circle-client api-usage --json` with a saved administrator web session. This reads current billing-cycle totals and per-method/per-endpoint counts, including Headless MAU when available. Create a private directory (for example `mkdir -p -m 700 data` in a fresh checkout), then add `--db data/api_usage.sqlite3` to append successful samples. Without `--db`, no snapshot is written. Aggregate and endpoint counters are read separately, with their respective observation times recorded. Compare successive snapshots within one community and billing cycle; use elapsed sample time, and do not treat a failed or missed sample as zero traffic. The internal endpoints do not expose token or source IP attribution.
 
+Run `circle-client api-usage-alert --db data/api_usage.sqlite3 --origin https://community.example.com --json` for a read-only check. Defaults: 5,000 observed Admin requests in 55–65 minutes or 10,000 over 24 hours ±5 minutes, using a latest snapshot no more than 15 minutes old. Both windows require the same billing cycle. A counter drop at or after the oldest eligible baseline invalidates that window, so a rebound does not count as usage. The daily window tolerates missed samples between its endpoints. A `null` window means no valid baseline.
+
+Schedule the check shortly after collection. To deliver notifications, pass `--notify-command` with a trusted executable that accepts alert JSON on stdin. A single payload includes both breaches, largest comparable endpoint increases and the access-group member read delta. Delivery starts a six-hour cooldown per community. Failed deliveries reuse the original payload and event ID for up to twelve hours. The notifier can use that ID to deduplicate retries. Delivery state lives in the adjacent `.alerts.sqlite3` file; collection health remains in the sampler's run history.
+
 ## 看通知 / 通知可视化（首要工作流）
 
 当用户说"看通知 / 我的通知 / notifications / 可视化通知 / 通知 dashboard / 通知面板 / 最近有什么通知 / check my notifications / show notifications / visualize my notifications"等任一表达时，默认走 `dashboard`，这是本 skill 的首要工作流，不要另写可视化脚本：
