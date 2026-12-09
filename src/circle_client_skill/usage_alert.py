@@ -30,18 +30,24 @@ def evaluate(db, origin, now, hour_limit=5000, day_limit=10000):
     rows = db.execute("""SELECT * FROM api_usage_snapshots
         WHERE community_origin=? AND sampled_at>=? AND sampled_at<? AND cycle_start=? AND cycle_end=?
         ORDER BY sampled_at DESC""", (origin, lower, end["sampled_at"], end["cycle_start"], end["cycle_end"])).fetchall()
-    # Use the current uninterrupted counter segment. Any intervening reset invalidates older baselines.
+    # Include one look-behind so a drop at the oldest eligible baseline is visible.
+    previous = db.execute("""SELECT * FROM api_usage_snapshots
+        WHERE community_origin=? AND sampled_at<? AND cycle_start=? AND cycle_end=?
+        ORDER BY sampled_at DESC LIMIT 1""", (origin, lower, end["cycle_start"], end["cycle_end"])).fetchone()
     baselines = []
-    newer_total = end["admin_requests"]
-    for row in rows:
-        if row["admin_requests"] > newer_total:
+    newer = end
+    regression_age = None
+    for row in rows + ([previous] if previous is not None else []):
+        if row["admin_requests"] > newer["admin_requests"]:
+            regression_age = (end_time - _time(newer["sampled_at"])).total_seconds()
             break
         baselines.append((row, (end_time - _time(row["sampled_at"])).total_seconds()))
-        newer_total = row["admin_requests"]
+        newer = row
     windows = {}
     for hours, limit in ((1, hour_limit), (24, day_limit)):
         start, elapsed = min(baselines, key=lambda pair: abs(pair[1] - hours * 3600), default=(None, 0))
-        if start is None or abs(elapsed - hours * 3600) > 300:
+        if (start is None or abs(elapsed - hours * 3600) > 300
+                or (regression_age is not None and regression_age <= hours * 3600 + 300)):
             windows[str(hours)] = None
             continue
         delta = end["admin_requests"] - start["admin_requests"]

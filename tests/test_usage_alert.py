@@ -97,6 +97,18 @@ def test_frequent_sampling_and_nearer_other_cycle(tmp_path):
     assert result["windows"]["24"]["requests"] == 11000
 
 
+@pytest.mark.parametrize("hours,predecessor_minutes", [(1, 4), (1, 6), (24, 4), (24, 6)])
+def test_rebound_from_depressed_baseline_is_not_usage(tmp_path, hours, predecessor_minutes):
+    path = tmp_path / "usage.sqlite3"
+    now = datetime.now(UTC)
+    add(path, now - timedelta(hours=hours, minutes=predecessor_minutes), 20000)
+    add(path, now - timedelta(hours=hours), 100)
+    add(path, now, 12000)
+    result = check_alert(path, ORIGIN, None, 5000, 10000)
+    assert result["windows"][str(hours)] is None
+    assert result["status"] == "quiet"
+
+
 def test_concurrent_delivery_returns_busy(tmp_path):
     path = tmp_path / "usage.sqlite3"
     now = datetime.now(UTC)
