@@ -1948,6 +1948,13 @@ def build_parser() -> argparse.ArgumentParser:
     usage.add_argument("--db", help="Append a successful snapshot to this private SQLite file")
     usage.add_argument("--timeout", type=float, default=10, help="HTTP timeout per request in seconds")
     usage.set_defaults(handler=cmd_api_usage)
+    alert = subparsers.add_parser("api-usage-alert", help="Evaluate saved API usage for spikes")
+    alert.add_argument("--db", required=True)
+    alert.add_argument("--origin", required=True, help="Exact community origin in the snapshot database")
+    alert.add_argument("--hour-threshold", type=int, default=5000)
+    alert.add_argument("--day-threshold", type=int, default=10000)
+    alert.add_argument("--notify-command", type=Path, help="Run a local executable with alert JSON on stdin")
+    alert.set_defaults(handler=cmd_usage_alert)
 
     # Accept global flags after a subcommand too, matching the documented examples.
     for subparser in subparsers.choices.values():
@@ -1971,6 +1978,20 @@ def cmd_api_usage(args: argparse.Namespace) -> None:
         except sqlite3.Error:
             raise CircleClientError("Could not save Circle API usage to SQLite") from None
     _print_json(result)
+
+
+def cmd_usage_alert(args: argparse.Namespace) -> None:
+    import sqlite3
+
+    from .usage_alert import check_alert
+
+    if min(args.hour_threshold, args.day_threshold) <= 0:
+        raise ValueError("Usage alert thresholds must be positive")
+    try:
+        _print_json(check_alert(Path(args.db), args.origin, args.notify_command,
+                                args.hour_threshold, args.day_threshold))
+    except sqlite3.Error:
+        raise CircleClientError("Could not evaluate Circle usage alert SQLite database") from None
 
 
 def main() -> None:

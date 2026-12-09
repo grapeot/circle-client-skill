@@ -2,6 +2,10 @@
 
 ## Changelog
 
+### 2026-12-09 Admin API usage alerts
+
+- `api-usage-alert` evaluates saved Admin API counter differences with initial thresholds of 5,000 per hour and 10,000 per rolling day. A local notifier is opt-in. Revisit the thresholds after a full week, including normal batch jobs and possible delayed Circle counter updates.
+
 ### 2026-12-06 Developer API usage snapshots
 
 - Added `api-usage` to read current-cycle counters through the same cookie-authenticated GETs as the Developers page, without opening a browser or using a metered Admin API token. Optional SQLite output stores aggregate and method/endpoint counts atomically after successful validation. Browser session expiry, missing cycle, and malformed data fail without inserting a sample.
