@@ -7,7 +7,7 @@ import stat
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse, urlunparse
 
 from dotenv import dotenv_values, set_key
 
@@ -67,6 +67,8 @@ ENV_KEYS = {
     "csrf_token": "CIRCLE_CLIENT_CSRF_TOKEN",
     "origin": "CIRCLE_CLIENT_ORIGIN",
 }
+# Optional pin: the only Circle user id whose session this env file may hold.
+EXPECTED_USER_ID_KEY = "CIRCLE_CLIENT_EXPECTED_USER_ID"
 
 
 def _validate_circle_url(url: str, *, allowed_paths: set[str]) -> None:
@@ -181,7 +183,39 @@ def parse_curl(command: str) -> CircleSettings:
     )
 
 
+def session_user_id(cookie: str | None) -> str | None:
+    """Return the Circle user id inside remember_user_token (local decode, no request)."""
+    try:
+        jar = dict(part.strip().split("=", 1) for part in (cookie or "").split(";") if "=" in part)
+        token = unquote(jar["remember_user_token"]).split("--")[0]
+        message = json.loads(_b64decode(token))["_rails"]["message"]
+        return str(json.loads(_b64decode(message))[0][0])
+    except (KeyError, ValueError, IndexError, TypeError):
+        return None
+
+
+def _b64decode(value: str) -> bytes:
+    return base64.b64decode(value + "=" * (-len(value) % 4))
+
+
+def _require_expected_account(cookie: str | None, expected: str | None, env_path: Path) -> None:
+    """Refuse a session of another account when the env file is pinned to one."""
+    expected = (expected or "").strip()
+    if not expected:
+        return
+    actual = session_user_id(cookie)
+    if actual != expected:
+        raise ConfigurationError(
+            f"Wrong Circle account: {env_path} is pinned to user {expected} "
+            f"({EXPECTED_USER_ID_KEY}), but this session belongs to {actual or 'an unknown user'}. "
+            "Sign in with the pinned account, or use a different --env-file"
+        )
+
+
 def save_settings(settings: CircleSettings, env_path: Path) -> None:
+    if env_path.exists():
+        pinned = dotenv_values(env_path).get(EXPECTED_USER_ID_KEY)
+        _require_expected_account(settings.cookie, pinned, env_path)
     env_path.parent.mkdir(parents=True, exist_ok=True)
     env_path.touch(mode=0o600, exist_ok=True)
     for field, env_key in ENV_KEYS.items():
@@ -200,6 +234,9 @@ def load_settings(env_path: Path) -> CircleSettings:
     ]
     if missing:
         raise ConfigurationError(f"Missing configuration: {', '.join(missing)}")
+    _require_expected_account(
+        values.get(ENV_KEYS["cookie"]), values.get(EXPECTED_USER_ID_KEY), env_path
+    )
     notifications_url = str(values[ENV_KEYS["notifications_url"]])
     authorization = str(values[ENV_KEYS["authorization"]]) if values.get(ENV_KEYS["authorization"]) else None
     _, derived_count_url, derived_reset_count_url = _derive_urls(notifications_url, authorization or "")

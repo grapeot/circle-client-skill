@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import base64
+import json
 import stat
+from dataclasses import replace
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
 from circle_client_skill.config import (
+    EXPECTED_USER_ID_KEY,
     ConfigurationError,
     load_settings,
     parse_curl,
     save_settings,
+    session_user_id,
 )
 
 SAMPLE_CURL = """curl 'https://community.example.com/internal_api/notifications?per_page=15&page=1' \\
@@ -74,3 +80,43 @@ def test_save_and_load_env_with_private_permissions(tmp_path: Path) -> None:
     assert loaded == original
     assert stat.S_IMODE(env_path.stat().st_mode) == 0o600
     assert "curl " not in env_path.read_text(encoding="utf-8")
+
+
+def _session_cookie(user_id: int) -> str:
+    message = base64.b64encode(json.dumps([[user_id], "salt", "1"]).encode()).decode()
+    token = base64.b64encode(json.dumps({"_rails": {"message": message}}).encode()).decode()
+    return f"other=1; remember_user_token={quote(token)}--signature"
+
+
+def _pinned_env(tmp_path: Path, pinned: str, cookie_user: int) -> Path:
+    env_path = tmp_path / ".env"
+    save_settings(replace(parse_curl(SAMPLE_CURL), cookie=_session_cookie(cookie_user)), env_path)
+    with env_path.open("a") as handle:
+        handle.write(f"{EXPECTED_USER_ID_KEY}={pinned}\n")
+    return env_path
+
+
+def test_session_user_id_decodes_cookie_and_tolerates_garbage() -> None:
+    assert session_user_id(_session_cookie(123)) == "123"
+    assert session_user_id("remember_user_token=garbage") is None
+    assert session_user_id(None) is None
+
+
+def test_pinned_env_accepts_its_account_and_keeps_the_pin(tmp_path: Path) -> None:
+    env_path = _pinned_env(tmp_path, "123", 123)
+    save_settings(load_settings(env_path), env_path)
+    assert f"{EXPECTED_USER_ID_KEY}=123" in env_path.read_text()
+
+
+def test_pinned_env_refuses_to_load_another_account(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="Wrong Circle account"):
+        load_settings(_pinned_env(tmp_path, "123", 456))
+
+
+@pytest.mark.parametrize("cookie", [_session_cookie(456), "a=b", None])
+def test_pinned_env_is_untouched_when_saving_another_account(tmp_path: Path, cookie) -> None:
+    env_path = _pinned_env(tmp_path, "123", 123)
+    before = env_path.read_bytes()
+    with pytest.raises(ConfigurationError, match="Wrong Circle account"):
+        save_settings(replace(parse_curl(SAMPLE_CURL), cookie=cookie), env_path)
+    assert env_path.read_bytes() == before
