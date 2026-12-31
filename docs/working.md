@@ -2,6 +2,10 @@
 
 ## Changelog
 
+### 2026-12-30 Pin an env file to one account
+
+- Optional `CIRCLE_CLIENT_EXPECTED_USER_ID` in the env file: saving or loading a session of any other user id fails, and a refused save leaves the file unchanged. The id is decoded locally from `remember_user_token`; no request is made. Without the key, behavior is unchanged.
+
 ### 2026-12-09 Admin API usage alerts
 
 - `api-usage-alert` evaluates saved Admin API counter differences with initial thresholds of 5,000 per hour and 10,000 per rolling day. A local notifier is opt-in. Revisit the thresholds after a full week, including normal batch jobs and possible delayed Circle counter updates.

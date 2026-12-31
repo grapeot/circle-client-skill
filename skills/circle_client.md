@@ -124,6 +124,10 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8780
 
 需要 Playwright：`uv pip install -e '.[browser]'` + `python -m playwright install chromium`
 
+### 固定账号（多个账号时推荐）
+
+在 env 文件里写一行 `CIRCLE_CLIENT_EXPECTED_USER_ID=<Circle user id>`，这份文件就只接受这个账号：登录成别的账号时拒绝保存，原文件不变；文件里已经是别的账号时，所有命令都拒绝运行。不写则不核对。另一个账号请用单独的 `--env-file`。
+
 ### 方式二：configure（从 Copy as cURL，备选）
 
 浏览器 DevTools → Network 找到一个 `/internal_api/` 请求，右键 Copy as cURL，然后：
