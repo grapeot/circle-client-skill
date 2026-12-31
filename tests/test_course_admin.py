@@ -510,3 +510,60 @@ def test_open_thumbnail_chooser_waits_for_slow_slot():
     dialog = _ThumbDialog({"Replace": 1}, appear_after=2)
     assert open_thumbnail_chooser(dialog, wait=dialog.wait) == "Replace"
     assert dialog.waits == [500, 500] and dialog.clicks == ["Replace"]
+
+
+# --- lesson-featured-video: wait for the upload to really start and finish ---
+
+
+class _UploadPage:
+    """``timeline`` holds (progress text, file inputs present) per simulated second; the last entry repeats."""
+
+    def __init__(self, timeline: list[tuple[str, int]]) -> None:
+        self.timeline, self.ms = timeline, 0
+
+    def _now(self) -> tuple[str, int]:
+        return self.timeline[min(self.ms // 1000, len(self.timeline) - 1)]
+
+    def wait_for_timeout(self, ms: int) -> None:
+        self.ms += ms
+
+    def evaluate(self, _js: str) -> str:
+        return self._now()[0]
+
+    def locator(self, _selector: str) -> object:
+        inputs = self._now()[1]
+        return type("L", (), {"count": lambda self: inputs})()
+
+
+def test_wait_for_upload_survives_slow_hashing_before_progress() -> None:
+    from circle_client_skill.course_admin import wait_for_upload
+
+    page = _UploadPage([("", 1)] * 20 + [("Uploading file 40%", 1)] * 30 + [("", 1)] * 2 + [("", 0)])
+    logs: list[str] = []
+    wait_for_upload(page, timeout_s=600, log=logs.append)
+    assert logs == ["Uploading file 40%", "upload finished"]
+    assert page.ms >= 50_000
+
+
+@pytest.mark.parametrize("timeline, timeout_s, message", [
+    ([("", 1)], 600, "did not start"),
+    ([("Uploading file 10%", 1)] * 5 + [("", 1)], 600, "failed"),
+    ([("Uploading file 10%", 1)], 60, "did not finish"),
+])
+def test_wait_for_upload_raises_instead_of_reporting_success(timeline, timeout_s, message) -> None:
+    from circle_client_skill.course_admin import wait_for_upload
+
+    with pytest.raises(RuntimeError, match=message):
+        wait_for_upload(_UploadPage(timeline), timeout_s=timeout_s, log=lambda _m: None)
+
+
+@pytest.mark.parametrize("body, expected", [
+    ('{"course_lesson": {"featured_media": "signed-id"}}', True),
+    ('{"course_lesson": {"featured_media": null}}', False),
+    ('{"course_lesson": {"name": "featured_media"}}', False),
+    ("", False),
+])
+def test_saved_featured_media_needs_a_value(body, expected) -> None:
+    from circle_client_skill.course_admin import saved_featured_media
+
+    assert saved_featured_media(body) is expected
