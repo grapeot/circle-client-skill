@@ -345,6 +345,54 @@ def fill_lesson(
     return result
 
 
+UPLOAD_START_BUDGET_MS = 120_000  # Chrome hashes the whole file before the progress text shows up
+UPLOAD_ATTACH_BUDGET_MS = 60_000  # progress gone, player not swapped in yet
+UPLOAD_PROGRESS_JS = (
+    "() => document.body.innerText.match(/Uploading file[^\\n]{0,40}/)?.[0] || ''"
+)
+VIDEO_INPUT = 'input[type=file][accept*="video"]'
+
+
+def wait_for_upload(
+    page: Any, *, timeout_s: int, log: Callable[[str], None], start_budget_ms: int = UPLOAD_START_BUDGET_MS
+) -> None:
+    """Block until the featured video is attached; raise (nothing saved) if it never starts or fails.
+
+    An idle page right after picking the file is not "finished": a large file shows no progress text
+    for many seconds. Done means the progress text is gone AND the empty file input is gone.
+    """
+    started = False
+    waited_ms, idle_ms, last = 0, 0, ""
+    while waited_ms < timeout_s * 1000:
+        text = page.evaluate(UPLOAD_PROGRESS_JS)
+        if text:
+            started, idle_ms = True, 0
+            if text != last:
+                log(text)
+                last = text
+        elif not page.locator(VIDEO_INPUT).count():
+            log("upload finished")
+            return
+        elif started:
+            idle_ms += 1000
+            if idle_ms > UPLOAD_ATTACH_BUDGET_MS:
+                raise RuntimeError("featured video upload failed: the upload prompt is back; nothing was saved")
+        elif waited_ms >= start_budget_ms:
+            raise RuntimeError("featured video upload did not start; nothing was saved")
+        page.wait_for_timeout(1000)
+        waited_ms += 1000
+    raise RuntimeError("featured video upload did not finish; nothing was saved")
+
+
+def saved_featured_media(body: str) -> bool:
+    """Whether a Save request body carries a non-empty ``course_lesson.featured_media``."""
+    try:
+        lesson = json.loads(body).get("course_lesson")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(lesson, dict) and bool(lesson.get("featured_media"))
+
+
 def upload_featured_video(
     page: Any,
     browser: Any,
@@ -360,27 +408,17 @@ def upload_featured_video(
     open_editor(page, url, allow_published=allow_published)
     cdp = browser.contexts[0].new_cdp_session(page)
     root = cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]["nodeId"]
-    node = cdp.send(
-        "DOM.querySelector", {"nodeId": root, "selector": 'input[type=file][accept*="video"]'}
-    )["nodeId"]
+    node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": VIDEO_INPUT})["nodeId"]
     if not node:
         raise RuntimeError("no featured-media file input; is a video already attached?")
     # set_input_files refuses > 50 MB over CDP; DOM.setFileInputFiles hands Chrome the local path
     cdp.send("DOM.setFileInputFiles", {"nodeId": node, "files": [str(Path(video).resolve())]})
-    for _ in range(timeout_s // 5):
-        page.wait_for_timeout(5000)
-        text = page.evaluate(
-            "() => document.body.innerText.match(/(Uploading|Processing)[^\\n]{0,40}/)?.[0] || ''"
-        )
-        prompt = page.get_by_role("button", name="Upload or embed media").count()
-        log(text or "upload finished")
-        if not text and not prompt:
-            break
-    else:
-        raise RuntimeError("featured video upload did not finish")
+    wait_for_upload(page, timeout_s=timeout_s, log=log)
     page.wait_for_timeout(3000)
     status, body = save_lesson(page, lesson_id)
-    return {"http": status, "featured_in_payload": "featured_media" in body}
+    if not saved_featured_media(body):
+        raise RuntimeError(f"Save returned HTTP {status} but carried no featured video; the lesson still has none")
+    return {"http": status, "featured_in_payload": True}
 
 
 VIDEOS_JS = """(root) => { const vs = []; const walk = r => r.querySelectorAll('*').forEach(e => {

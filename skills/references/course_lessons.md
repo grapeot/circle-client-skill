@@ -76,6 +76,8 @@ section 名最长 100 个字符，命令在 dry-run 时就会检查。新 sectio
 
 章节文件一行一个 `MM:SS 标题`（或 `H:MM:SS`），第一行必须是 `00:00`，`#` 开头的行是注释。三个参数可以分开给；给了 `--chapters` 时会先删光已有章节再按文件重加，所以重跑是安全的。命令最后从页面的 `video.textTracks` 读回字幕条数和章节标题，并给出视频的 poster 地址。
 
+大文件（1 GB 左右）选中后，Chrome 要先算十几秒哈希才出现上传进度，这段时间页面看起来像没反应，不要手动 Save。`lesson-featured-video` 会等到上传真正完成才保存；没开始、失败或超时都会报错，不会存下空视频。上传后 Circle 可能自动生成字幕并默认显示，不需要就在 Customize media 里关掉 Enable transcription。
+
 **等 featured 视频处理完再跑 `lesson-media-settings`。** 上传到 100% 之后 Circle 还要处理一段时间，这期间对话框里的预览只能 seek 到已经处理好的部分（2026-10-21 一个 100 MB、18 分钟的视频，上传完立刻跑，要 03:49 却落在 00:10，约 3 分钟后重跑成功）。命令给了 `--chapters` 时会先等预览的时长覆盖最后一个章节，每次 seek 也会重试，合计最多等 5 分钟；还不行就报错，提示几分钟后重跑。**对话框只在最后点一次 Save，中途任何一步失败都什么也没存下**，日志里已经打印的 "video thumbnail set"、"transcript attached" 也不算数，要把整步重跑，不能只补章节。字幕文件怎么做（自动转写不可靠时自制双语 WebVTT）见 [`recording_posts.md`](recording_posts.md) 第六节。字幕文本里的 `&`、`<`、`>` 必须转义，否则对话框的 Save 静默无效；命令在打开浏览器前就会检查并拒绝。把 lesson 搬成公开帖子、给已发布 lesson 顶部加指路，见 [`public_posts_migration.md`](public_posts_migration.md)。
 
 封面图用品牌规范做成 16:9（1280×720 或其倍数）：同一张图既做 lesson 缩略图（`fill-lesson --thumbnail`，显示在课程目录里，很小）也做视频封面帧（`--video-thumbnail`，学员点播放前看到的画面）。不设视频封面时，Circle 用视频的某一帧，录屏开头往往是别的场合的标题页。

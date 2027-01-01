@@ -2,6 +2,11 @@
 
 ## Changelog
 
+### 2026-12-31 lesson-featured-video no longer reports a missing video as success
+
+- With a ~1 GB file Chrome spends 10+ seconds hashing before "Uploading file N%" shows. The old loop read that idle page as finished (its "prompt gone" check matched a button that is never there), saved the lesson without a video and returned success, because it only looked for the string `featured_media` in the Save body.
+- Done now means the progress text is gone and the empty file input is gone. An upload that never starts (120 s), fails back to the prompt, or times out raises before Save; a Save body without a `featured_media` value raises after it. The signals were checked in the live editor with a 4 s clip and a 1 GB file, without saving; the full command has not been rerun end to end on a large file.
+
 ### 2026-12-30 Pin an env file to one account
 
 - Optional `CIRCLE_CLIENT_EXPECTED_USER_ID` in the env file: saving or loading a session of any other user id fails, and a refused save leaves the file unchanged. The id is decoded locally from `remember_user_token`; no request is made. Without the key, behavior is unchanged.
