@@ -346,8 +346,9 @@ def fill_lesson(
 
 
 UPLOAD_START_BUDGET_MS = 120_000  # Chrome hashes the whole file before the progress text shows up
+UPLOAD_ATTACH_BUDGET_MS = 60_000  # progress gone, player not swapped in yet
 UPLOAD_PROGRESS_JS = (
-    "() => document.body.innerText.match(/(Uploading file|Processing)[^\\n]{0,40}/)?.[0] || ''"
+    "() => document.body.innerText.match(/Uploading file[^\\n]{0,40}/)?.[0] || ''"
 )
 VIDEO_INPUT = 'input[type=file][accept*="video"]'
 
@@ -361,11 +362,11 @@ def wait_for_upload(
     for many seconds. Done means the progress text is gone AND the empty file input is gone.
     """
     started = False
-    waited_ms, last = 0, ""
+    waited_ms, idle_ms, last = 0, 0, ""
     while waited_ms < timeout_s * 1000:
         text = page.evaluate(UPLOAD_PROGRESS_JS)
         if text:
-            started = True
+            started, idle_ms = True, 0
             if text != last:
                 log(text)
                 last = text
@@ -373,14 +374,9 @@ def wait_for_upload(
             log("upload finished")
             return
         elif started:
-            # allow the form one settle tick to swap the prompt for the player
-            page.wait_for_timeout(5000)
-            waited_ms += 5000
-            if page.evaluate(UPLOAD_PROGRESS_JS):
-                continue
-            if page.locator(VIDEO_INPUT).count():
+            idle_ms += 1000
+            if idle_ms > UPLOAD_ATTACH_BUDGET_MS:
                 raise RuntimeError("featured video upload failed: the upload prompt is back; nothing was saved")
-            continue
         elif waited_ms >= start_budget_ms:
             raise RuntimeError("featured video upload did not start; nothing was saved")
         page.wait_for_timeout(1000)

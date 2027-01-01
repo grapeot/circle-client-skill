@@ -538,7 +538,7 @@ class _UploadPage:
 def test_wait_for_upload_survives_slow_hashing_before_progress() -> None:
     from circle_client_skill.course_admin import wait_for_upload
 
-    page = _UploadPage([("", 1)] * 20 + [("Uploading file 40%", 1)] * 30 + [("", 1)] * 2 + [("", 0)])
+    page = _UploadPage([("", 1)] * 20 + [("Uploading file 40%", 1)] * 30 + [("", 1)] * 12 + [("", 0)])
     logs: list[str] = []
     wait_for_upload(page, timeout_s=600, log=logs.append)
     assert logs == ["Uploading file 40%", "upload finished"]
